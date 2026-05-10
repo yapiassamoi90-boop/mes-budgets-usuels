@@ -1,0 +1,240 @@
+﻿<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Budget Master Pro - Final</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #3498db;
+            --danger: #e74c3c;
+            --secondary: #2ecc71;
+            --bg: #f8f9fa;
+            --dark: #2c3e50;
+        }
+
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg); color: var(--dark); padding: 15px; margin: 0; }
+        .container { max-width: 600px; margin: 0 auto; }
+        .card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); margin-bottom: 20px; }
+        
+        /* Nav Graphique */
+        .chart-nav { display: flex; justify-content: space-around; margin-bottom: 15px; background: #eee; border-radius: 25px; padding: 5px; }
+        .chart-nav button { border: none; background: none; padding: 8px 15px; border-radius: 20px; cursor: pointer; font-size: 0.8rem; }
+        .chart-nav button.active { background: var(--primary); color: white; }
+
+        /* Formulaire */
+        .form-group { margin-bottom: 10px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 0.9rem; }
+        input { width: 100%; padding: 12px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+
+        .btn { width: 100%; border: none; padding: 12px; border-radius: 8px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+        .btn-add { background: var(--primary); color: white; }
+        .btn-save { background: var(--secondary); color: white; margin-top: 20px; }
+        
+        /* Draft / Panier */
+        .temp-box { background: #fff4f4; border-radius: 8px; padding: 10px; margin-top: 15px; border-left: 5px solid var(--danger); }
+        .temp-item { display: flex; justify-content: space-between; font-size: 0.85rem; padding: 3px 0; }
+
+        /* Historique */
+        #historySection { display: none; margin-top: 10px; border-top: 1px solid #eee; padding-top: 10px; }
+        .toggle-history { background: none; border: 1px solid #ccc; color: #666; font-size: 0.8rem; padding: 5px 10px; border-radius: 5px; cursor: pointer; margin-bottom: 10px; width: 100%; }
+        
+        .history-row {
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center;
+            border-bottom: 1px solid #eee; 
+            padding: 10px 0; 
+            font-size: 0.85rem;
+        }
+        .btn-delete { background: none; border: none; color: var(--danger); cursor: pointer; font-size: 1.1rem; padding: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📊 Suivi Budgetaire</h1>
+
+    <div class="card">
+        <div class="chart-nav">
+            <button id="btnWeek" onclick="setView('week')" class="active">Semaine</button>
+            <button id="btnMonth" onclick="setView('month')">Mois</button>
+            <button id="btnYear" onclick="setView('year')">Année</button>
+        </div>
+        <canvas id="expenseChart"></canvas>
+    </div>
+
+    <div class="card">
+        <div class="form-group">
+            <label>Matériel / Service</label>
+            <input type="text" id="material" placeholder="Ex: Ciment...">
+        </div>
+        <div class="form-group">
+            <label>Prix (FCFA)</label>
+            <input type="number" id="price" placeholder="Ex: 5000">
+        </div>
+        <div class="form-group">
+            <label>Date</label>
+            <input type="date" id="date">
+        </div>
+        
+        <button class="btn btn-add" onclick="addToTempList()">+ Ajouter à la liste</button>
+
+        <div id="draftArea" style="display:none;">
+            <div class="temp-box" id="tempList"></div>
+            <button class="btn btn-save" onclick="saveToStorage()">💾 Valider tout d'un coup</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <button class="toggle-history" onclick="toggleHistory()">👁️ Voir l'historique mémorisé</button>
+        <div id="historySection">
+            <div id="finalHistory"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let expenses = JSON.parse(localStorage.getItem('budget_v4_data')) || [];
+    let tempItems = [];
+    let currentView = 'week';
+    let myChart;
+
+    document.getElementById('date').valueAsDate = new Date();
+
+    // 1. Ajouter temporairement (Panier)
+    function addToTempList() {
+        const mat = document.getElementById('material').value;
+        const pri = document.getElementById('price').value;
+        const dat = document.getElementById('date').value;
+        
+        const m = new Date();
+        const heure = m.getHours().toString().padStart(2,'0') + ":" + m.getMinutes().toString().padStart(2,'0');
+
+        if(!mat || !pri) return;
+
+        tempItems.push({ id: Date.now(), material: mat, price: parseFloat(pri), date: dat, time: heure });
+        
+        document.getElementById('draftArea').style.display = "block";
+        renderTemp();
+        document.getElementById('material').value = "";
+        document.getElementById('price').value = "";
+    }
+
+    function renderTemp() {
+        const listDiv = document.getElementById('tempList');
+        listDiv.innerHTML = "<strong>En attente :</strong>";
+        tempItems.forEach(item => {
+            listDiv.innerHTML += `<div class="temp-item"><span>${item.material} <small>(${item.time})</small></span> <b>${item.price.toLocaleString()} F</b></div>`;
+        });
+    }
+
+    // 2. Enregistrer définitivement
+    function saveToStorage() {
+        expenses = [...tempItems, ...expenses];
+        localStorage.setItem('budget_v4_data', JSON.stringify(expenses));
+        tempItems = [];
+        document.getElementById('draftArea').style.display = "none";
+        renderChart();
+        renderHistory();
+    }
+
+    // 3. Supprimer un élément
+    function deleteItem(id) {
+        if(confirm("Supprimer cette dépense ?")) {
+            expenses = expenses.filter(e => e.id !== id);
+            localStorage.setItem('budget_v4_data', JSON.stringify(expenses));
+            renderHistory();
+            renderChart();
+        }
+    }
+
+    function toggleHistory() {
+        const sec = document.getElementById('historySection');
+        sec.style.display = (sec.style.display === "block") ? "none" : "block";
+        if(sec.style.display === "block") renderHistory();
+    }
+
+    function renderHistory() {
+        const container = document.getElementById('finalHistory');
+        if(expenses.length === 0) { container.innerHTML = "<p>Aucune donnée.</p>"; return; }
+        
+        container.innerHTML = expenses.map(e => `
+            <div class="history-row">
+                <span><strong>${e.material}</strong><br><small>${e.date} à ${e.time}</small></span>
+                <span style="display:flex; align-items:center;">
+                    <b style="margin-right:15px;">${e.price.toLocaleString()} F</b>
+                    <button class="btn-delete" onclick="deleteItem(${e.id})">🗑️</button>
+                </span>
+            </div>
+        `).join('');
+    }
+
+    function setView(view) {
+        currentView = view;
+        document.querySelectorAll('.chart-nav button').forEach(b => b.classList.remove('active'));
+        document.getElementById('btn' + view.charAt(0).toUpperCase() + view.slice(1)).classList.add('active');
+        renderChart();
+    }
+
+    function renderChart() {
+        const ctx = document.getElementById('expenseChart').getContext('2d');
+        if (myChart) myChart.destroy();
+
+        let labels = [];
+        let dataValues = [];
+        const now = new Date();
+
+        if (currentView === 'week') {
+            labels = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+            dataValues = new Array(7).fill(0);
+            expenses.forEach(e => {
+                const d = new Date(e.date);
+                const day = (d.getDay() + 6) % 7; 
+                dataValues[day] += e.price;
+            });
+        } else if (currentView === 'month') {
+            const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+            labels = Array.from({length: daysInMonth}, (_, i) => i + 1);
+            dataValues = new Array(daysInMonth).fill(0);
+            expenses.forEach(e => {
+                const d = new Date(e.date);
+                if(d.getMonth() === now.getMonth()) dataValues[d.getDate()-1] += e.price;
+            });
+        } else if (currentView === 'year') {
+            labels = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
+            dataValues = new Array(12).fill(0);
+            expenses.forEach(e => {
+                const d = new Date(e.date);
+                if(d.getFullYear() === now.getFullYear()) dataValues[d.getMonth()] += e.price;
+            });
+        }
+
+        const maxVal = Math.max(...dataValues);
+        const pointColors = dataValues.map(v => (v === maxVal && v > 0) ? '#e74c3c' : '#3498db');
+        const pointRadius = dataValues.map(v => (v === maxVal && v > 0) ? 7 : 3);
+
+        myChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'FCFA',
+                    data: dataValues,
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    pointBackgroundColor: pointColors,
+                    pointRadius: pointRadius,
+                    fill: true,
+                    tension: 0.4
+                }]
+            },
+            options: { responsive: true, plugins: { legend: { display: false } } }
+        });
+    }
+
+    renderChart();
+</script>
+</body>
+</html>
